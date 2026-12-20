@@ -1,0 +1,40 @@
+name: Public text check
+
+# Fails when a word from the private INTERNAL_NAME_PATTERNS list (an
+# extended regex kept as a repository secret, so this public file does not
+# spell the words out) appears in a tracked file. Only file:line is printed:
+# the log of a public repo is public too.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan tracked files
+        env:
+          PATTERNS: ${{ secrets.INTERNAL_NAME_PATTERNS }}
+          FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ -z "$PATTERNS" ]; then
+            if [ "$FORK_PR" = "true" ]; then
+              echo "::warning::Pull request from a fork: secrets are not available, the scan runs again on main after merge."
+              exit 0
+            fi
+            echo "::error::Repository secret INTERNAL_NAME_PATTERNS is not set."
+            exit 1
+          fi
+          hits=$(git grep -I -i -n -E "$PATTERNS" -- . | cut -d: -f1,2 || true)
+          if [ -n "$hits" ]; then
+            echo "::error::Internal names found. Use public product terms instead (see CLAUDE.md):"
+            echo "$hits"
+            exit 1
+          fi
+          echo "No internal names found."
